@@ -309,3 +309,91 @@
 **Context**: CONSTRUCTION - Unit 1 complete. Ready to proceed to Unit 2 (Spectrum Loading & Preprocessing).
 
 ---
+
+## Audit Gap Note — Units 2–4
+**Timestamp**: 2026-12-05T21:34:13Z
+**User Input**: "yes" (in reply to: fix the AI-DLC bookkeeping gaps first, or go straight to the Unit 5 Code Generation plan)
+**AI Response**: Detailed per-interaction audit entries for Units 2, 3 and 4 were not recorded at the time they were executed. The authoritative records for those units are their code generation plans (`aidlc-docs/construction/plans/unit{2,3,4}-*-code-generation-plan.md`), the state file summary lines, and the commits 6c58953 (Unit 2), e0e0334 (Unit 3) and 6eecc17 (Unit 4). No raw user inputs for those interactions are reconstructed here, to avoid fabricating them.
+**Context**: Bookkeeping — documenting an audit gap rather than back-filling it
+
+---
+
+## Post-Unit 4 CI Failure Triage
+**Timestamp**: 2026-12-05T18:54:49Z
+**User Input**: "The last git push failed github action, lint and test. There are more than 200 errors. Please check the log and tell me the errors and the strategy to resolve this."
+**AI Response**: Pulled GitHub Actions run 34151762829 (Unit 4 push). Only the "Run linter and formatter" step failed: 201 ruff errors remaining (181 F821, 5 F841, 5 E711, 4 F401, 3 E722, 2 C901, 1 F811). About 192 were in `casper/utils/not_used/` (incl. `carbon_veiling.ipynb`); 9 in active code. Pytest, Sphinx build and docs upload never ran. Proposed a strategy.
+**Context**: Post-Unit 4 CI triage, outside the unit loop. Units 2 and 3 pushes failed the same way (errors predate Unit 4).
+
+---
+
+## CI Lint Fixes Approved and Committed
+**Timestamp**: 2026-12-05T19:08:47Z
+**User Input**: "yes, I want you to go ahead. At this point, I would just exclude `not_used/`. Do not refactor the complex functions yet and we can revisit this after the other things are done."
+**AI Response**: Excluded `casper/utils/not_used` via `extend-exclude` in `pyproject.toml` (verified nothing imports from it); added `__all__` to `casper/interface/gisic/__init__.py`; changed two bare `except:` to `except Exception:` in `temp_calibrations.py`; removed unused imports in `test_MCMC_interface.py`. Reported a pre-existing failing test (`test_normalize_bounds_invariant_property`) once pytest could run on Python 3.11.
+**Context**: Out-of-loop maintenance. Touched Unit 3 (`gisic/`) and Unit 4 (`temp_calibrations.py`) files without behavior change.
+
+---
+
+## Mock Class Clarification and Commit
+**Timestamp**: 2026-12-05T19:59:48Z
+**User Input**: "yes, please handle that failure and the two C901 functions together after the next task is done. but for now, I want to understand ```- `casper/tests/interface/test_EW.py`: renamed the first `MockSpectrum` to `MockKPSpectrum` and updated its one use. The second `MockSpectrum` had been silently replacing it.``` first, then commit but not push yet. Can you explain what was exactly changed? You just renamed it from `MockSpectrum` to `MockKPSpectrum`. I don't see why this resolve the problem."
+**AI Response**: Explained that two module-level classes named `MockSpectrum` meant the second rebound the name, so `test_get_KP_band` (which looks the name up at call time) used the wrong mock (ruff F811). Renaming gives each test its own mock; behavior unchanged. Committed as 55e032a, not pushed.
+**Context**: Out-of-loop maintenance; user wanted to understand the change before proceeding.
+
+---
+
+## Test Failure and C901 Refactor, Committed and Pushed
+**Timestamp**: 2026-12-05T20:02:08Z (request) / 2026-12-05T21:01:59Z (push approval)
+**User Input**: "Let's handle the test failure and the two C901 functions." ; then "Yes, commit these changes and push."
+**AI Response**: Root-caused `test_normalize_bounds_invariant_property` (noise-free spectrum with no interior continuum anchors): `pd.concat([])` raised in `generate_inflection_segments`, then `splrep` raised "m > k must hold". Fixed by falling back to edge anchors only and lowering spline degree when there are too few points (only affects inputs that previously crashed). Refactored `generate_inflection_segments` (spectrum.py) and `_load_user_config` (user_config.py) into helpers to clear C901. Added a Hypothesis `@example` regression case and CHANGELOG entries. Verified with a before/after capture: 732 `normalize()` calls and 14 config scenarios bit-identical, 0 regressions, 2 previously-crashing inputs now succeed; 153/153 tests pass. The full 4-star MCMC regression gate was NOT re-run (normalization output is bit-identical, so MCMC inputs are unchanged). Pushed 55e032a and 8a68051; CI run 47571606452 passed (lint, pytest, docs).
+**Context**: Out-of-loop maintenance touching Unit 1 (`user_config.py`) and Unit 3 (`gisic/spectrum.py`) code. Unit 3's recorded regression gate is superseded by this bit-identical normalization check for the non-crashing inputs.
+
+---
+
+## Status Check
+**Timestamp**: 2026-12-05T21:33:08Z
+**User Input**: "Now, where are we in the AI-DLC work?"
+**AI Response**: Reported Units 0-4 complete, Unit 5 next; identified bookkeeping gaps (CI fix unrecorded, audit log stopping at Unit 1, duplicate unit lines in `aidlc-state.md`).
+**Context**: Status check before Unit 5
+
+---
+
+## Unit 5 Code Generation — Plan Issued (approval prompt)
+**Timestamp**: 2026-12-05T21:50:00Z
+**User Input**: "yes" (see Audit Gap Note above: proceed with bookkeeping fixes, then the Unit 5 plan)
+**AI Response**: Fixed bookkeeping (state-file duplicates removed, maintenance line added, audit gaps recorded). Created `aidlc-docs/construction/plans/unit5-archetype-classification-mcmc-code-generation-plan.md`. Findings: `interface_main.py` has no tests; `MLE_priors.feh_cfe_param_edges()` is unused (dead-code candidate); two different functions share the name `ln_chi_square_sigma` (must not be merged); no RNG seed exists (out of scope to add). Asked the user for three decisions (dead code handling, NFR-6 PBT scope, regression-gate scope) and for plan approval before any code changes.
+**Context**: CONSTRUCTION - Unit 5 Code Generation Part 1 (Planning). Awaiting user decisions and plan approval.
+
+---
+
+## Unit 5 Plan — User Decisions Received (partial)
+**Timestamp**: 2026-12-05T21:55:00Z
+**User Input**: Form response: "dead_code=A, pbt=tell me the difference between A and B, gate=A, approve=true"
+**AI Response**: Recorded Decision 1 = A (move `feh_cfe_param_edges` to `not_used/`) and Decision 3 = A (single-star gate) in the plan. Decision 2 (NFR-6 PBT) left OPEN because the user asked for an explanation of options A vs. B; explained and awaiting the choice. Part 2 will not start until Decision 2 is answered.
+**Context**: CONSTRUCTION - Unit 5 Code Generation Part 1, awaiting Decision 2
+
+---
+
+## Unit 5 Plan — Decision 2 Answered, Plan Approved
+**Timestamp**: 2026-12-05T21:42:57Z
+**User Input**: "I would choose A for unit5. That said, did we not do A for unit 4?"
+**AI Response**: Recorded Decision 2 = A (Hypothesis tests). Answered the question: Unit 4 originally had Hypothesis tests for `ac`/`cfe` and `MAD`/`S_MAD`, but the user replaced them with example-based tests (Option B, recorded in requirements.md and the story map); verified no Hypothesis tests exist in `test_ac.py`/`test_MAD.py` and none were ever committed there; only Unit 3's `test_gisic_normalize.py` uses Hypothesis. Plan is approved; Part 2 begins.
+**Context**: CONSTRUCTION - Unit 5 Code Generation Part 1 complete, entering Part 2
+
+---
+
+## Unit 5 Step 1 Findings, Decisions 4-5, Development Paused
+**Timestamp**: 2026-12-05T22:10:00Z
+**User Input**: Form response: "sigma_loop=Why don't we defer and log what you found and pause the development for now because it may take a while. , bounds_slot=A) Fix: pass bounds correctly (mcmc_bounds=..., bounds=...)"
+**AI Response**: While reviewing `MLE_priors.py` / `MCMC_interface.py` at the start of Step 1, found (5) `default_param_edges` returns inside its sigma loop so only `sigma_array[0]` is range-checked (empty array returns `None`), and (6) `chi_likelihood*` pass the `bounds` string into `param_edges`'s `mcmc_bounds` slot so the "final" bounds are never applied (dormant). Recorded as Observations 5-6 and Decisions 4-5 in the Unit 5 plan. Decision 4 = defer and log (behavior preserved). Decision 5 = fix, queued for resume. Per the user's instruction, development is paused: no production or test code was changed for Unit 5; only the plan, `aidlc-state.md` and `audit.md` were updated.
+**Context**: CONSTRUCTION - Unit 5 Part 2 paused by user before any code changes. Tracking doc edits are uncommitted.
+
+---
+
+## Revisit-Bugs Reminder and Unit 4 PBT Rationale
+**Timestamp**: 2026-12-05T21:51:33Z
+**User Input**: "We do not need hypothesis for `ac`/`cfe` and `MAD`/`S_MAD` since they are very simple code. Please make sure that I should revisit the bugs when I resume the developement."
+**AI Response**: Recorded the user's rationale for the Unit 4 PBT descoping (simple code) in the Unit 4 plan. Added a prominent "REVISIT ON RESUME" section at the top of `aidlc-state.md` and to the Unit 5 plan pause note, listing both bugs (`default_param_edges` sigma loop, deferred; `chi_likelihood*` bounds slot, queued fix) so they are reviewed with the user before Unit 5 Part 2 resumes.
+**Context**: Unit 5 paused; documentation only, no code changes.
+
+---
