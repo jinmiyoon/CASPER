@@ -41,7 +41,7 @@ def test_CAII_K18():
 
 
 # mock Spectrum class
-class MockSpectrum:
+class MockKPSpectrum:
     def __init__(self):
         self.frame = {
             "wave": np.linspace(3920, 3945, 1000),
@@ -59,7 +59,7 @@ class MockSpectrum:
     ],
 )
 def test_get_KP_band(monkeypatch, k6_val, k12_val, k18_val, expected):
-    spectrum = MockSpectrum()
+    spectrum = MockKPSpectrum()
 
     # Patch CAII_K6, K12, K18 to return controlled values
     monkeypatch.setattr("casper.interface.EW.CAII_K6", lambda w, f: k6_val)

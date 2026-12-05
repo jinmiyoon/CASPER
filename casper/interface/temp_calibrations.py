@@ -156,7 +156,7 @@ def Fukugita(gr: float) -> float:
     """
     try:
         return 1.09 * 10000 / (gr + 1.47)
-    except:
+    except Exception:
         logger.warning("Skipping (g-r)")
         return np.nan
 
@@ -249,7 +249,7 @@ def calibrate_temp_frame(JK: float, gr: float, FEH: float = -2.5, CLASS: Optiona
 
     try:
         TEMP_FRAME = determine_effective(TEMP_FRAME)
-    except:
+    except Exception:
         TEMP_FRAME.loc["ADOPTED"] = np.nan
 
     return TEMP_FRAME

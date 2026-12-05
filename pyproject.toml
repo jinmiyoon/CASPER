@@ -64,6 +64,7 @@ all = ["casper[dev, test, docs]"]
 
 [tool.ruff]
 line-length = 120
+extend-exclude = ["casper/utils/not_used"]
 
 [tool.ruff.lint]
 select = [
