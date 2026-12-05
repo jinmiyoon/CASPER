@@ -119,6 +119,46 @@ class Spectrum:
             List of wavelength values where the second derivative crosses zero.
         """
 
+        self._compute_derivatives(sigma)
+        self._find_zero_crossings()
+        MINIMUMS = self._find_minimums()
+        EXTREMA = self._select_extrema(MINIMUMS, cahk=cahk, cahkwidth=cahkwidth)
+
+        # Build one Segment for each selected extremum; optionally omit points in known molecular bands.
+        self.segments = self._build_extrema_segments(EXTREMA, width=width, band_check=band_check)
+
+        # Keep the leftmost and rightmost chunks as edge anchors, so the continuum model has fixed endpoints.
+        self.segments.insert(
+            0, Segment(np.array(self.frame["wave"].iloc[0:width]), np.array(self.frame["flux"].iloc[0:width]))
+        )
+        self.segments.append(
+            Segment(np.array(self.frame["wave"].iloc[-width:]), np.array(self.frame["flux"].iloc[-width:]))
+        )
+
+        self.segments[0].is_edge("left")
+        self.segments[-1].is_edge("right")
+
+        [segment.get_statistics(flux_min=flux_min) for segment in self.segments]
+
+        return
+
+    def _compute_derivatives(self, sigma: int) -> None:
+        """
+        Smooth the flux and build the working DataFrame of flux and its derivatives.
+
+        Parameters
+        ----------
+        sigma : int
+            Gaussian smoothing kernel width for the flux array.
+
+        Sets
+        ----
+        self.smooth, self.d1, self.d2 : np.ndarray
+            Smoothed flux and its normalized first (d1) and second (d2) derivatives.
+        self.frame : pd.DataFrame
+            DataFrame with columns ``wave``, ``flux``, ``d1`` and ``d2``.
+        """
+
         # Smooth the flux to reduce high-frequency noise before taking derivatives.
         self.smooth = gaussian_filter(self.flux, sigma=sigma)
 
@@ -137,6 +177,16 @@ class Spectrum:
 
         self.frame = pd.DataFrame({"wave": hack["wave"], "flux": hack["flux"], "d1": hack["d1"], "d2": hack["d2"]})
 
+    def _find_zero_crossings(self) -> None:
+        """
+        Locate zero-crossings of the second derivative.
+
+        Sets
+        ----
+        self.ZEROS : List[float]
+            Wavelengths where the second derivative crosses zero; these are candidate inflection points.
+        """
+
         # Identify zero-crossings in the second derivative; these are candidate inflection points.
         self.ZEROS = []
         for i in range(len(self.d2) - 1):
@@ -144,6 +194,17 @@ class Spectrum:
                 self.ZEROS.append((self.frame.wave[i] + self.frame.wave[i + 1]) / 2.0)
             elif self.d2[i] == 0.0:
                 self.ZEROS.append(self.frame.wave[i])
+
+    def _find_minimums(self) -> List[pd.DataFrame]:
+        """
+        Find the strongest local second-derivative minimum between adjacent zero crossings.
+
+        Returns
+        -------
+        List[pd.DataFrame]
+            One single-row DataFrame per interval whose second derivative is predominantly negative.
+            Empty if no interval qualifies.
+        """
 
         # For each interval between adjacent zero crossings, keep the strongest local minimum
         # if the second derivative is predominantly negative across the interval.
@@ -157,6 +218,29 @@ class Spectrum:
                 MIN.loc[:, "size"] = len(SEGMENT)
                 MINIMUMS.append(MIN)
 
+        return MINIMUMS
+
+    def _select_extrema(self, minimums: List[pd.DataFrame], cahk: bool, cahkwidth: int) -> pd.DataFrame:
+        """
+        Combine the local minima (and optionally the Ca H&K lines) into the set of extrema.
+
+        Parameters
+        ----------
+        minimums : List[pd.DataFrame]
+            Local minima from `_find_minimums`. May be empty, in which case only the
+            Ca H&K extrema (if requested) are returned and the edge anchors added by the
+            caller are the only other continuum anchors.
+        cahk : bool
+            If True, forces extrema at the Ca H (3916Å) and Ca K (3991Å) lines.
+        cahkwidth : int
+            Width around the Ca H&K lines if `cahk` is True.
+
+        Returns
+        -------
+        pd.DataFrame
+            Extrema rows of `self.frame` plus a ``size`` column.
+        """
+
         # If requested, force the Ca H and Ca K absorption features into the set of extrema.
         # This is a domain-specific override beyond the generic zero-crossing minima.
         if cahk:
@@ -168,52 +252,49 @@ class Spectrum:
 
             SEG1.loc[:, "size"] = len(SEG1)
             SEG2.loc[:, "size"] = len(SEG2)
-            MIN_CAT = pd.concat(MINIMUMS)
-            EXTREMA = pd.concat([MIN_CAT, SEG1, SEG2])
+            EXTREMA = pd.concat([*minimums, SEG1, SEG2])
             EXTREMA = EXTREMA.sort_values(by="wave")
             EXTREMA = EXTREMA.iloc[np.unique(EXTREMA["wave"], return_index=True)[1]]
 
-        else:
-            EXTREMA = pd.concat(MINIMUMS)
-
-        # Build one Segment for each selected extremum; optionally omit points in known molecular bands.
-        self.segments = []
-        if band_check:
-            for i, row in EXTREMA.iterrows():
-                if not norm_functions.in_molecular_band(row["wave"], tol=10):
-                    SEGMENT = self.frame[
-                        self.frame["wave"].between(
-                            row["wave"] - int(width / 2), row["wave"] + int(width / 2), inclusive="both"
-                        )
-                    ].copy()
-                    self.segments.append(Segment(np.array(SEGMENT["wave"]), np.array(SEGMENT["flux"])))
-                else:
-                    # Skip this extremum because it falls in a known molecular band.
-                    pass
+        elif minimums:
+            EXTREMA = pd.concat(minimums)
 
         else:
-            for i, row in EXTREMA.iterrows():
-                SEGMENT = self.frame[
-                    self.frame["wave"].between(
-                        row["wave"] - int(width / 2), row["wave"] + int(width / 2), inclusive="both"
-                    )
-                ].copy()
-                self.segments.append(Segment(np.array(SEGMENT["wave"]), np.array(SEGMENT["flux"])))
+            EXTREMA = pd.DataFrame(columns=[*self.frame.columns, "size"])
 
-        # Keep the leftmost and rightmost chunks as edge anchors, so the continuum model has fixed endpoints.
-        self.segments.insert(
-            0, Segment(np.array(self.frame["wave"].iloc[0:width]), np.array(self.frame["flux"].iloc[0:width]))
-        )
-        self.segments.append(
-            Segment(np.array(self.frame["wave"].iloc[-width:]), np.array(self.frame["flux"].iloc[-width:]))
-        )
+        return EXTREMA
 
-        self.segments[0].is_edge("left")
-        self.segments[-1].is_edge("right")
+    def _build_extrema_segments(self, extrema: pd.DataFrame, width: int, band_check: bool) -> List[Segment]:
+        """
+        Build one Segment centred on each extremum.
 
-        [segment.get_statistics(flux_min=flux_min) for segment in self.segments]
+        Parameters
+        ----------
+        extrema : pd.DataFrame
+            Extrema from `_select_extrema`.
+        width : int
+            Width of each segment around the extremum.
+        band_check : bool
+            Whether to skip extrema inside known molecular bands.
 
-        return
+        Returns
+        -------
+        List[Segment]
+            Segments in the order of `extrema`.
+        """
+
+        segments = []
+        for _, row in extrema.iterrows():
+            if band_check and norm_functions.in_molecular_band(row["wave"], tol=10):
+                # Skip this extremum because it falls in a known molecular band.
+                continue
+
+            SEGMENT = self.frame[
+                self.frame["wave"].between(row["wave"] - int(width / 2), row["wave"] + int(width / 2), inclusive="both")
+            ].copy()
+            segments.append(Segment(np.array(SEGMENT["wave"]), np.array(SEGMENT["flux"])))
+
+        return segments
 
     def assess_segment_variation(self) -> None:
         """
@@ -416,7 +497,9 @@ class Spectrum:
         Parameters
         ----------
         k : int, optional
-            Degree of the smoothing spline. Default is 3 (cubic spline).
+            Degree of the smoothing spline. Default is 3 (cubic spline). If there are
+            not enough continuum points for this degree (``splrep`` requires more points
+            than ``k``), the degree is lowered to ``len(points) - 1`` and a warning is logged.
         s : float, optional
             Smoothing factor. Larger values result in smoother fits. Default is 5.0.
 
@@ -424,6 +507,12 @@ class Spectrum:
         -------
         None
         """
+
+        if len(self.midpoints) <= k:
+            logger.warning(
+                f"Only {len(self.midpoints)} continuum points; lowering spline degree from k={k} to k={len(self.midpoints) - 1}"
+            )
+            k = len(self.midpoints) - 1
 
         tck = interp.splrep(self.midpoints, self.fluxpoints, k=k, s=s, quiet=True)
 

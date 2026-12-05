@@ -122,6 +122,54 @@ def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any
     return merged
 
 
+def _expand_env_vars(obj: Any) -> Any:
+    """Recursively expand environment variables in all string values of ``obj``."""
+
+    if isinstance(obj, str):
+        return os.path.expandvars(obj)
+    elif isinstance(obj, dict):
+        return {k: _expand_env_vars(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [_expand_env_vars(item) for item in obj]
+    else:
+        return obj
+
+
+def _normalize_input_path(path_str: Any) -> Any:
+    """Fall back to the repository default if a path under ``CASPER_INPUT_PATH`` does not exist.
+
+    Non-string values and paths that exist or do not start with the resolved
+    ``CASPER_INPUT_PATH`` are returned unchanged.
+    """
+
+    if not isinstance(path_str, str):
+        return path_str
+
+    if os.path.exists(path_str):
+        return path_str
+
+    # Only apply fallback for paths that begin with the resolved CASPER_INPUT_PATH.
+    if path_str.startswith(str(CASPER_INPUT_PATH)):
+        rel = os.path.relpath(path_str, start=str(CASPER_INPUT_PATH))
+        return _resolve_input_subpath(rel)
+
+    return path_str
+
+
+def _normalize_io_paths(user_config: Dict[str, Any]) -> None:
+    """Apply `_normalize_input_path` in place to the input paths in ``user_config["io_paths"]``."""
+
+    # If the user config references CASPER_INPUT_PATH but the referenced files
+    # or directories don't exist, fall back to the repository defaults.
+    io_paths = user_config.get("io_paths")
+    if not isinstance(io_paths, dict):
+        return
+
+    for key in ("param_path", "spectra_dir_path"):
+        if key in io_paths:
+            io_paths[key] = _normalize_input_path(io_paths[key])
+
+
 def _load_user_config(config_path: Path | None = None) -> Dict[str, Any]:
     """Load and merge the user config JSON file with the module defaults.
 
@@ -154,42 +202,8 @@ def _load_user_config(config_path: Path | None = None) -> Dict[str, Any]:
     if not isinstance(user_config, dict):
         return dict(DEFAULTS)
 
-    # Expand environment variables in string values
-    def expand_vars(obj):
-        if isinstance(obj, str):
-            return os.path.expandvars(obj)
-        elif isinstance(obj, dict):
-            return {k: expand_vars(v) for k, v in obj.items()}
-        elif isinstance(obj, list):
-            return [expand_vars(item) for item in obj]
-        else:
-            return obj
-
-    user_config = expand_vars(user_config)
-
-    # If the user config references CASPER_INPUT_PATH but the referenced files
-    # or directories don't exist, fall back to the repository defaults.
-    def _normalize_input_path(path_str: str) -> str:
-        if not isinstance(path_str, str):
-            return path_str
-
-        if os.path.exists(path_str):
-            return path_str
-
-        # Only apply fallback for paths that begin with the resolved CASPER_INPUT_PATH.
-        if path_str.startswith(str(CASPER_INPUT_PATH)):
-            rel = os.path.relpath(path_str, start=str(CASPER_INPUT_PATH))
-            return _resolve_input_subpath(rel)
-
-        return path_str
-
-    if isinstance(user_config, dict):
-        io_paths = user_config.get("io_paths")
-        if isinstance(io_paths, dict):
-            if "param_path" in io_paths:
-                io_paths["param_path"] = _normalize_input_path(io_paths["param_path"])
-            if "spectra_dir_path" in io_paths:
-                io_paths["spectra_dir_path"] = _normalize_input_path(io_paths["spectra_dir_path"])
+    user_config = _expand_env_vars(user_config)
+    _normalize_io_paths(user_config)
 
     return _deep_merge(DEFAULTS, user_config)
 

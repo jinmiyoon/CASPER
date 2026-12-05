@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from casper.interface.gisic import normalize
@@ -75,6 +75,8 @@ def test_normalize_with_defaults(return_points):
     seed=st.integers(min_value=0, max_value=10_000),
 )
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+# Regression: noise-free spectrum with no interior continuum anchors (only the two edge anchors remain).
+@example(center1=3947.0, center2=3960.0, depth1=0.25, depth2=0.25, width1=5.0, width2=3.0, noise_scale=0.0, seed=0)
 def test_normalize_bounds_invariant_property(center1, center2, depth1, depth2, width1, width2, noise_scale, seed):
     rng = np.random.default_rng(seed)
     wavelength = np.linspace(3900.0, 4000.0, 100)
